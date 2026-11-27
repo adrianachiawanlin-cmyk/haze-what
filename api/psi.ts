@@ -1,4 +1,4 @@
-import type { ApiRequest, ApiResponse } from './health.ts';
+import type { ApiRequest, ApiResponse } from './health';
 
 const NEA_PSI_ENDPOINT = 'https://api-open.data.gov.sg/v2/real-time/api/psi';
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
