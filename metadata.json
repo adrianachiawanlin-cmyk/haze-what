@@ -1,0 +1,6 @@
+{
+  "name": "SG HazeWatch — Singapore Live PSI & Air Quality Tracker",
+  "description": "Real-time Singapore haze and Pollutant Standards Index (PSI) tracker monitoring regional air quality, PM2.5 concentrations, and health advisories across North, South, East, West, and Central Singapore.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
