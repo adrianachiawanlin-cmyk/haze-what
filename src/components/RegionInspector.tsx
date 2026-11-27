@@ -28,7 +28,7 @@ export function RegionInspector({
 }: RegionInspectorProps) {
   const reading = snapshot.readings[selectedRegion];
   const psiMeta = getPsiBandMeta(reading.psi24h);
-  const pm25Meta = getPm25Band(reading.pm25_1h);
+  const pm25Meta = getPm25Band(reading.pm25_24h);
 
   const subIndices: SubPollutantRow[] = [
     {
@@ -143,11 +143,11 @@ export function RegionInspector({
 
           <div className="text-right">
             <div className="text-xs font-medium text-slate-500">
-              1-Hour PM2.5
+              24-Hour PM2.5
             </div>
             <div className="mt-1 flex items-baseline justify-end gap-1.5">
               <span className="text-2xl font-mono font-semibold tabular-nums text-slate-900">
-                {reading.pm25_1h}
+                {reading.pm25_24h}
               </span>
               <span className="text-xs font-mono text-slate-400">µg/m³</span>
             </div>

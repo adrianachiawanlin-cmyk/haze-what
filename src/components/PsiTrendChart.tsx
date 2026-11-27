@@ -14,7 +14,7 @@ interface PsiTrendChartProps {
   onSelectRegion: (region: RegionKey) => void;
 }
 
-type ChartMetric = 'psi24h' | 'pm25_1h';
+type ChartMetric = 'psi24h' | 'pm25_24h';
 
 export function PsiTrendChart({
   snapshots,
@@ -109,14 +109,14 @@ export function PsiTrendChart({
             </button>
             <button
               type="button"
-              onClick={() => setMetric('pm25_1h')}
+              onClick={() => setMetric('pm25_24h')}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                metric === 'pm25_1h'
+                metric === 'pm25_24h'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              1-hr PM2.5 (µg/m³)
+              24-hr PM2.5 (µg/m³)
             </button>
           </div>
         </div>

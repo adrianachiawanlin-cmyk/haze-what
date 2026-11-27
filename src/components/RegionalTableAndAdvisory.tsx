@@ -14,7 +14,7 @@ interface RegionalTableAndAdvisoryProps {
   onSelectRegion: (region: RegionKey) => void;
 }
 
-type SortKey = 'label' | 'psi24h' | 'pm25_1h' | 'pm10_24h';
+type SortKey = 'label' | 'psi24h' | 'pm25_24h' | 'pm10_24h';
 
 export function RegionalTableAndAdvisory({
   snapshot,
@@ -129,10 +129,10 @@ export function RegionalTableAndAdvisory({
                 <th className="py-2.5 px-3 text-right">
                   <button
                     type="button"
-                    onClick={() => handleSort('pm25_1h')}
+                    onClick={() => handleSort('pm25_24h')}
                     className="inline-flex items-center justify-end gap-1 hover:text-slate-900 cursor-pointer"
                   >
-                    <span>1h PM2.5</span>
+                    <span>24h PM2.5</span>
                     <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
                   </button>
                 </th>
@@ -166,7 +166,7 @@ export function RegionalTableAndAdvisory({
               ) : (
                 rows.map((row) => {
                   const meta = getPsiBandMeta(row.psi24h);
-                  const pm25Meta = getPm25Band(row.pm25_1h);
+                  const pm25Meta = getPm25Band(row.pm25_24h);
                   const isSelected = selectedRegion === (row.region as SubRegionKey);
 
                   return (
@@ -194,7 +194,7 @@ export function RegionalTableAndAdvisory({
                         {meta.band}
                       </td>
                       <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
-                        <span>{row.pm25_1h}</span>{' '}
+                        <span>{row.pm25_24h}</span>{' '}
                         <span className="text-[11px] text-slate-400">µg/m³</span>
                         <div className={`text-[10px] font-sans font-medium ${pm25Meta.textClass}`}>
                           {pm25Meta.band}

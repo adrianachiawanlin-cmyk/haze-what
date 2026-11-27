@@ -10,7 +10,7 @@ export type PsiBand =
 
 export type Pm25Band = 'Normal' | 'Elevated' | 'High' | 'Very High';
 
-export type ScenarioId = 'moderate' | 'clear' | 'haze' | 'severe';
+export type ScenarioId = 'live' | 'moderate' | 'clear' | 'haze' | 'severe';
 
 export interface RegionalReading {
   region: RegionKey;

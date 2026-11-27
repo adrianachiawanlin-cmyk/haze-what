@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { TopBar } from './components/TopBar';
 import { SingaporeMap } from './components/SingaporeMap';
 import { RegionInspector } from './components/RegionInspector';
@@ -15,40 +15,50 @@ import {
 } from './services/psiDataService';
 
 export default function App() {
-  const [scenario, setScenario] = useState<ScenarioId>('moderate');
+  const [scenario, setScenario] = useState<ScenarioId>('live');
   const [refreshSeed, setRefreshSeed] = useState<number>(0);
   const [snapshots, setSnapshots] = useState<HourlySnapshot[]>(() =>
-    getScenarioSnapshots('moderate', new Date(), 0)
+    getScenarioSnapshots('clear', new Date(), 0)
   );
   const [activeHourIndex, setActiveHourIndex] = useState<number>(23);
   const [selectedRegion, setSelectedRegion] = useState<RegionKey>('central');
-  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(true);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [feedError, setFeedError] = useState<string | null>(null);
+  const [isLiveSource, setIsLiveSource] = useState<boolean>(false);
+
+  const loadData = useCallback(async (targetScenario: ScenarioId, seed: number) => {
+    setIsRefreshing(true);
+    setFeedError(null);
+    try {
+      const result = await fetchLivePsiData(targetScenario, seed);
+      setSnapshots(result.snapshots);
+      setIsLiveSource(result.isLive);
+      setActiveHourIndex(Math.max(0, result.snapshots.length - 1));
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to reach /api/psi endpoint';
+      setFeedError(message);
+      setIsLiveSource(false);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData('live', 0);
+  }, [loadData]);
 
   const handleScenarioChange = async (nextScenario: ScenarioId) => {
     setScenario(nextScenario);
     setIsPlaying(false);
-    setIsRefreshing(true);
-    try {
-      const nextData = await fetchLivePsiData(nextScenario, refreshSeed);
-      setSnapshots(nextData);
-      setActiveHourIndex(nextData.length - 1);
-    } finally {
-      setIsRefreshing(false);
-    }
+    await loadData(nextScenario, refreshSeed);
   };
 
   const handleRefresh = async () => {
     const nextSeed = refreshSeed + 1;
     setRefreshSeed(nextSeed);
-    setIsRefreshing(true);
-    try {
-      const nextData = await fetchLivePsiData(scenario, nextSeed);
-      setSnapshots(nextData);
-      setActiveHourIndex(nextData.length - 1);
-    } finally {
-      setIsRefreshing(false);
-    }
+    await loadData(scenario, nextSeed);
   };
 
   useEffect(() => {
@@ -64,7 +74,7 @@ export default function App() {
   const nationalSummary = useMemo(() => {
     const subReadings = SUB_REGIONS.map((key) => activeSnapshot.readings[key]);
     const psiValues = subReadings.map((r) => r.psi24h);
-    const pm25Values = subReadings.map((r) => r.pm25_1h);
+    const pm25Values = subReadings.map((r) => r.pm25_24h);
 
     const minPsi = Math.min(...psiValues);
     const maxPsi = Math.max(...psiValues);
@@ -98,7 +108,7 @@ export default function App() {
       <TopBar onRefresh={handleRefresh} isRefreshing={isRefreshing} />
 
       <main className="flex-1 w-full max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        {/* Overview Header & Condition Preset Selector */}
+        {/* Overview Header & Data Source / Condition Switcher */}
         <section id="overview" aria-label="Singapore National Overview" className="space-y-5">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div>
@@ -109,7 +119,7 @@ export default function App() {
                   {activeSnapshot.timestampLabel}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span>NEA 24-hr PSI Scale</span>
+                <span>{isLiveSource ? 'data.gov.sg Live PSI' : 'Simulation Preview'}</span>
               </div>
               <h1 className="mt-1.5 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 text-balance">
                 Singapore PSI &amp; Regional Haze Monitor
@@ -119,14 +129,14 @@ export default function App() {
               </p>
             </div>
 
-            {/* Interactive Condition Preset Switcher */}
+            {/* Interactive Source / Condition Switcher */}
             <div className="flex flex-col sm:items-end gap-1.5 shrink-0">
               <span className="text-[11px] font-medium text-slate-500">
-                Preview Air Quality Condition
+                Data Source &amp; Condition Preview
               </span>
               <div
                 role="group"
-                aria-label="Preview air quality condition"
+                aria-label="Data source and condition preview"
                 className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 rounded-lg"
               >
                 {SCENARIOS.map((item) => {
@@ -149,6 +159,24 @@ export default function App() {
               </div>
             </div>
           </div>
+
+          {feedError && (
+            <div
+              role="alert"
+              className="px-4 py-3 bg-amber-50 border border-amber-200 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900"
+            >
+              <span>
+                Live feed connection notice: {feedError}. Showing fallback snapshot until connection recovers.
+              </span>
+              <button
+                type="button"
+                onClick={handleRefresh}
+                className="px-3 py-1.5 font-medium bg-white border border-amber-300 rounded-md hover:bg-amber-100 transition-colors cursor-pointer"
+              >
+                Retry Live Feed
+              </button>
+            </div>
+          )}
 
           {/* 4-Column National Summary Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
@@ -173,7 +201,7 @@ export default function App() {
 
             <div className="p-5">
               <div className="text-xs font-medium text-slate-500">
-                1-hr PM2.5 Concentration
+                24-hr PM2.5 Concentration
               </div>
               <div className="mt-1.5 flex items-baseline gap-2">
                 <span className="text-2xl font-mono font-bold tabular-nums text-slate-900">
@@ -274,11 +302,11 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white mt-12">
         <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-500">
           <p>
-            SG HazeWatch — Structured for Singapore NEA 24-hour PSI &amp; 1-hour PM2.5 telemetry.
+            SG HazeWatch — Singapore NEA 24-hour PSI &amp; pollutant sub-index tracker.
           </p>
           <p>
-            Frontend preview using simulated regional datasets · Ready for{' '}
-            <span className="font-mono text-slate-700">api.data.gov.sg</span> integration.
+            Connected via serverless <span className="font-mono text-slate-700">/api/psi</span> to{' '}
+            <span className="font-mono text-slate-700">api-open.data.gov.sg/v2/real-time/api/psi</span>.
           </p>
         </div>
       </footer>

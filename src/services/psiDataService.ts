@@ -135,27 +135,33 @@ export const PSI_BAND_GUIDE: PsiBandMeta[] = [
 
 export const SCENARIOS: ScenarioDefinition[] = [
   {
+    id: 'live',
+    label: 'Live NEA Feed',
+    summary: 'Real-time hourly readings pulled from Singapore NEA via data.gov.sg.',
+    windPattern: 'NNE 15 km/h',
+  },
+  {
     id: 'moderate',
     label: 'Mild Haze',
-    summary: 'Light afternoon haze drifting across western and central planning areas.',
+    summary: 'Simulated light afternoon haze drifting across western and central planning areas.',
     windPattern: 'SSE 14 km/h',
   },
   {
     id: 'clear',
     label: 'Monsoon Clear',
-    summary: 'Fresh Northeast Monsoon showers keeping particulate levels low islandwide.',
+    summary: 'Simulated Northeast Monsoon showers keeping particulate levels low islandwide.',
     windPattern: 'NNE 19 km/h',
   },
   {
     id: 'haze',
     label: 'Transboundary Haze',
-    summary: 'Elevated PM2.5 plume moving from southwest across Jurong, South, and Central.',
+    summary: 'Simulated elevated PM2.5 plume moving from southwest across Jurong and Central.',
     windPattern: 'SW 16 km/h',
   },
   {
     id: 'severe',
     label: 'Severe Episode',
-    summary: 'Dense regional smoke accumulation exceeding 200 PSI in western and southern corridors.',
+    summary: 'Simulated dense regional smoke accumulation exceeding 200 PSI.',
     windPattern: 'SSW 11 km/h',
   },
 ];
@@ -172,10 +178,10 @@ export function getPsiBand(psi: number): PsiBand {
   return getPsiBandMeta(psi).band;
 }
 
-export function getPm25Band(pm25_1h: number): { band: Pm25Band; textClass: string } {
-  if (pm25_1h <= 55) return { band: 'Normal', textClass: 'text-emerald-700' };
-  if (pm25_1h <= 150) return { band: 'Elevated', textClass: 'text-amber-700' };
-  if (pm25_1h <= 250) return { band: 'High', textClass: 'text-orange-700' };
+export function getPm25Band(pm25: number): { band: Pm25Band; textClass: string } {
+  if (pm25 <= 55) return { band: 'Normal', textClass: 'text-emerald-700' };
+  if (pm25 <= 150) return { band: 'Elevated', textClass: 'text-amber-700' };
+  if (pm25 <= 250) return { band: 'High', textClass: 'text-orange-700' };
   return { band: 'Very High', textClass: 'text-rose-700' };
 }
 
@@ -188,7 +194,7 @@ interface ScenarioConfig {
   diurnalAmp: number;
 }
 
-const SCENARIO_CONFIGS: Record<ScenarioId, ScenarioConfig> = {
+const SCENARIO_CONFIGS: Record<Exclude<ScenarioId, 'live'>, ScenarioConfig> = {
   moderate: {
     basePsi: { north: 54, south: 59, east: 49, west: 66, central: 57 },
     pm25Factor: 0.44,
@@ -263,17 +269,36 @@ function buildRegionalReading(
   };
 }
 
-/**
- * Generates a realistic 24-hour Singapore PSI & PM2.5 dataset for front-end visualization.
- *
- * API Integration Point:
- * Replace the body of `fetchLivePsiData` with a fetch to NEA / data.gov.sg endpoints:
- *   - PSI:  https://api.data.gov.sg/v1/environment/psi
- *   - PM2.5: https://api.data.gov.sg/v1/environment/pm25
- * and map `items[].readings.psi_twenty_four_hourly` + `pm25_one_hourly` into `HourlySnapshot[]`.
- */
+function buildNationalReading(
+  subList: RegionalReading[],
+  windDir: string,
+  windDeg: number
+): RegionalReading {
+  const avg = (fn: (r: RegionalReading) => number) =>
+    Math.round(subList.reduce((acc, item) => acc + fn(item), 0) / subList.length);
+
+  return {
+    region: 'national',
+    label: 'National',
+    psi24h: Math.max(...subList.map((r) => r.psi24h)),
+    pm25_1h: avg((r) => r.pm25_1h),
+    pm25_24h: avg((r) => r.pm25_24h),
+    pm10_24h: avg((r) => r.pm10_24h),
+    so2_24h: avg((r) => r.so2_24h),
+    co_8h: Number(
+      (subList.reduce((acc, item) => acc + item.co_8h, 0) / subList.length).toFixed(2)
+    ),
+    o3_8h: avg((r) => r.o3_8h),
+    no2_1h: avg((r) => r.no2_1h),
+    windSpeedKmh: avg((r) => r.windSpeedKmh),
+    windDir,
+    windDeg,
+    towns: ['Islandwide Average / Peak'],
+  };
+}
+
 export function getScenarioSnapshots(
-  scenario: ScenarioId,
+  scenario: Exclude<ScenarioId, 'live'>,
   referenceDate: Date = new Date(),
   refreshSeed: number = 0
 ): HourlySnapshot[] {
@@ -283,13 +308,7 @@ export function getScenarioSnapshots(
   for (let i = 0; i < 24; i++) {
     const hoursAgo = 23 - i;
     const slotTime = new Date(referenceDate.getTime() - hoursAgo * 3600 * 1000);
-    const hour24 = slotTime.getHours();
-    const shortHour = `${String(hour24).padStart(2, '0')}:00`;
-    const datePart = slotTime.toLocaleDateString('en-SG', {
-      day: '2-digit',
-      month: 'short',
-    });
-    const timestampLabel = `${datePart}, ${shortHour} SGT`;
+    const sgtParts = formatSgtTimestamp(slotTime);
 
     const diurnalWave = Math.sin(((i - 6) / 24) * Math.PI * 2) * cfg.diurnalAmp;
     const regionMap = {} as Record<RegionKey, RegionalReading>;
@@ -301,33 +320,16 @@ export function getScenarioSnapshots(
       regionMap[region] = buildRegionalReading(region, val, cfg, i, Math.sin(i + idx + refreshSeed));
     });
 
-    const subList = SUB_REGIONS.map((r) => regionMap[r]);
-    const avg = (fn: (r: RegionalReading) => number) =>
-      Math.round(subList.reduce((acc, item) => acc + fn(item), 0) / subList.length);
-
-    regionMap.national = {
-      region: 'national',
-      label: 'National',
-      psi24h: Math.max(...subList.map((r) => r.psi24h)),
-      pm25_1h: avg((r) => r.pm25_1h),
-      pm25_24h: avg((r) => r.pm25_24h),
-      pm10_24h: avg((r) => r.pm10_24h),
-      so2_24h: avg((r) => r.so2_24h),
-      co_8h: Number(
-        (subList.reduce((acc, item) => acc + item.co_8h, 0) / subList.length).toFixed(2)
-      ),
-      o3_8h: avg((r) => r.o3_8h),
-      no2_1h: avg((r) => r.no2_1h),
-      windSpeedKmh: avg((r) => r.windSpeedKmh),
-      windDir: cfg.windDir,
-      windDeg: cfg.windDeg,
-      towns: ['Islandwide Average / Peak'],
-    };
+    regionMap.national = buildNationalReading(
+      SUB_REGIONS.map((r) => regionMap[r]),
+      cfg.windDir,
+      cfg.windDeg
+    );
 
     snapshots.push({
       hourIndex: i,
-      timestampLabel,
-      shortHour,
+      timestampLabel: sgtParts.timestampLabel,
+      shortHour: sgtParts.shortHour,
       isoTime: slotTime.toISOString(),
       readings: regionMap,
     });
@@ -336,11 +338,120 @@ export function getScenarioSnapshots(
   return snapshots;
 }
 
+function formatSgtTimestamp(date: Date): { timestampLabel: string; shortHour: string } {
+  const shortHour = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Singapore',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date);
+
+  const datePart = new Intl.DateTimeFormat('en-SG', {
+    timeZone: 'Asia/Singapore',
+    day: '2-digit',
+    month: 'short',
+  }).format(date);
+
+  return {
+    shortHour,
+    timestampLabel: `${datePart}, ${shortHour} SGT`,
+  };
+}
+
+interface ApiPsiResponse {
+  ok: boolean;
+  source?: string;
+  endpoint?: string;
+  fetchedAt?: string;
+  error?: string;
+  items?: Array<{
+    timestamp: string;
+    updatedTimestamp: string;
+    readings: {
+      psi_twenty_four_hourly: Record<SubRegionKey, number>;
+      pm25_twenty_four_hourly: Record<SubRegionKey, number>;
+      pm10_twenty_four_hourly: Record<SubRegionKey, number>;
+      so2_twenty_four_hourly: Record<SubRegionKey, number>;
+      co_eight_hour_max: Record<SubRegionKey, number>;
+      o3_eight_hour_max: Record<SubRegionKey, number>;
+      no2_one_hour_max: Record<SubRegionKey, number>;
+    };
+  }>;
+}
+
+function mapApiItemsToSnapshots(items: NonNullable<ApiPsiResponse['items']>): HourlySnapshot[] {
+  return items.map((item, idx) => {
+    const slotDate = new Date(item.timestamp);
+    const { timestampLabel, shortHour } = formatSgtTimestamp(slotDate);
+    const r = item.readings;
+    const regionMap = {} as Record<RegionKey, RegionalReading>;
+
+    for (const region of SUB_REGIONS) {
+      const pm25_24h = r.pm25_twenty_four_hourly?.[region] ?? 0;
+      regionMap[region] = {
+        region,
+        label: REGION_LABELS[region],
+        psi24h: r.psi_twenty_four_hourly?.[region] ?? 0,
+        pm25_1h: pm25_24h,
+        pm25_24h,
+        pm10_24h: r.pm10_twenty_four_hourly?.[region] ?? 0,
+        so2_24h: r.so2_twenty_four_hourly?.[region] ?? 0,
+        co_8h: Number((r.co_eight_hour_max?.[region] ?? 0).toFixed(2)),
+        o3_8h: r.o3_eight_hour_max?.[region] ?? 0,
+        no2_1h: r.no2_one_hour_max?.[region] ?? 0,
+        windSpeedKmh: 15,
+        windDir: 'NNE',
+        windDeg: 25,
+        towns: REGION_TOWNS[region],
+      };
+    }
+
+    regionMap.national = buildNationalReading(
+      SUB_REGIONS.map((reg) => regionMap[reg]),
+      'NNE',
+      25
+    );
+
+    return {
+      hourIndex: idx,
+      timestampLabel,
+      shortHour,
+      isoTime: item.timestamp,
+      readings: regionMap,
+    };
+  });
+}
+
+export interface PsiFetchResult {
+  snapshots: HourlySnapshot[];
+  isLive: boolean;
+  error?: string;
+}
+
 export async function fetchLivePsiData(
   scenario: ScenarioId,
   refreshSeed: number
-): Promise<HourlySnapshot[]> {
-  // Simulated brief network settle for crisp UI feedback; swap for live data.gov.sg fetch later.
-  await new Promise((resolve) => setTimeout(resolve, 140));
-  return getScenarioSnapshots(scenario, new Date(), refreshSeed);
+): Promise<PsiFetchResult> {
+  if (scenario !== 'live') {
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    return {
+      snapshots: getScenarioSnapshots(scenario, new Date(), refreshSeed),
+      isLive: false,
+    };
+  }
+
+  const response = await fetch('/api/psi', {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
+
+  const payload = (await response.json()) as ApiPsiResponse;
+  if (!response.ok || !payload.ok || !payload.items?.length) {
+    throw new Error(payload.error || 'Unable to load live PSI data from /api/psi');
+  }
+
+  return {
+    snapshots: mapApiItemsToSnapshots(payload.items),
+    isLive: true,
+  };
 }
